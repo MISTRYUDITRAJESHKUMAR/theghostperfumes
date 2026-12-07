@@ -61,7 +61,11 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    const token = signSessionToken(user.id, user.email);
+    const token = signSessionToken(user.id, user.email, {
+      name: user.name,
+      phone: user.phone,
+      address: user.address,
+    });
     const res = NextResponse.json({
       user: { ...user, isAdmin: isAdminEmail(user.email) },
     });
@@ -77,6 +81,10 @@ export async function POST(req: NextRequest) {
     return res;
   } catch (err) {
     console.error("Register error:", err);
-    return NextResponse.json({ error: "Registration failed." }, { status: 500 });
+    const msg = err instanceof Error ? err.message : "Registration failed.";
+    return NextResponse.json(
+      { error: msg.includes("Unique") ? "An account with this email already exists." : "Registration failed. Please try again." },
+      { status: 500 }
+    );
   }
 }

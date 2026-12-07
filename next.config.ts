@@ -5,12 +5,10 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
-  env: {
-    DATABASE_URL: process.env.DATABASE_URL || "file:./dev.db",
-  },
+  serverExternalPackages: ["@prisma/adapter-libsql", "@libsql/client", "libsql"],
   outputFileTracingRoot: path.join(__dirname),
   outputFileTracingIncludes: {
-    "/*": ["./prisma/dev.db", "./prisma/schema.prisma", "./public/models/**/*", "./public/uploads/**/*"],
+    "/**": ["./prisma/dev.db"],
   },
 };
 

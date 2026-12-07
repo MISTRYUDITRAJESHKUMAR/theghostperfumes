@@ -115,38 +115,57 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const addToCart = useCallback(
     async (perfumeId: string, sizeMl: number, quantity = 1): Promise<boolean> => {
-      if (!user) {
-        const pending: PendingAction = { type: "cart", perfumeId, sizeMl, quantity };
-        sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
-        showToast("Please sign in or register with your email to add items to your bag.");
-        router.push("/auth?next=/cart");
+      try {
+        if (!user) {
+          const pending: PendingAction = { type: "cart", perfumeId, sizeMl, quantity };
+          try {
+            sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+          } catch {
+            // ignore storage errors in private browsing
+          }
+          showToast("Please sign in or register with your email to add items to your bag.");
+          router.push("/auth?next=/cart");
+          return false;
+        }
+
+        const res = await fetch("/api/cart", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ perfumeId, sizeMl, quantity }),
+        });
+
+        if (res.status === 401) {
+          const pending: PendingAction = { type: "cart", perfumeId, sizeMl, quantity };
+          try {
+            sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+          } catch {
+            // ignore storage errors
+          }
+          router.push("/auth?next=/cart");
+          return false;
+        }
+
+        let data: { error?: string; items?: CartItemClient[]; count?: number; subtotalInr?: number } = {};
+        try {
+          data = await res.json();
+        } catch {
+          data = {};
+        }
+
+        if (!res.ok) {
+          showToast(data.error || "Could not add to bag. Please try again.");
+          return false;
+        }
+
+        setCartItems(data.items || []);
+        setCartCount(data.count || 0);
+        setSubtotalInr(data.subtotalInr || 0);
+        showToast("Added to your bag & synced to your email account.");
+        return true;
+      } catch {
+        showToast("Network error while adding to bag. Please try again.");
         return false;
       }
-
-      const res = await fetch("/api/cart", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ perfumeId, sizeMl, quantity }),
-      });
-
-      if (res.status === 401) {
-        const pending: PendingAction = { type: "cart", perfumeId, sizeMl, quantity };
-        sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
-        router.push("/auth?next=/cart");
-        return false;
-      }
-
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || "Could not add to bag.");
-        return false;
-      }
-
-      setCartItems(data.items || []);
-      setCartCount(data.count || 0);
-      setSubtotalInr(data.subtotalInr || 0);
-      showToast("Added to your bag & synced to your email account.");
-      return true;
     },
     [user, router, showToast]
   );

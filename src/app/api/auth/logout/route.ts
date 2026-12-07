@@ -9,5 +9,11 @@ export async function POST() {
     path: "/",
     maxAge: 0,
   });
+  res.cookies.set("tgp_cart", "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
   return res;
 }

@@ -33,8 +33,11 @@ export function PerfumeDetailClient({ perfume }: { perfume: PerfumeDTO }) {
 
   async function handleAdd() {
     setAdding(true);
-    await addToCart(perfume.id, selectedSize.ml, qty);
-    setAdding(false);
+    try {
+      await addToCart(perfume.id, selectedSize.ml, qty);
+    } finally {
+      setAdding(false);
+    }
   }
 
   return (

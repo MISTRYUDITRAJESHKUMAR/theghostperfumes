@@ -38,8 +38,11 @@ export function PerfumeCard({ perfume }: { perfume: PerfumeDTO }) {
 
   async function handleAdd() {
     setAdding(true);
-    await addToCart(perfume.id, selectedSize.ml, 1);
-    setAdding(false);
+    try {
+      await addToCart(perfume.id, selectedSize.ml, 1);
+    } finally {
+      setAdding(false);
+    }
   }
 
   return (

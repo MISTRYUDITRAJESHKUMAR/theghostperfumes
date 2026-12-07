@@ -28,7 +28,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const token = signSessionToken(user.id, user.email);
+    const token = signSessionToken(user.id, user.email, {
+      name: user.name,
+      phone: user.phone,
+      address: user.address,
+    });
     const res = NextResponse.json({
       user: {
         id: user.id,

@@ -6,6 +6,9 @@
   --color-primary-bg: #F2E8D6;      /* Warm Sand Ivory */
   --color-secondary-dark: #0F0F0F;  /* Deep Obsidian Black */
   --color-accent-gold: #BFA15E;     /* Rich Burnished Gold */
+  --font-cormorant: "Cormorant Garamond", Georgia, serif;
+  --font-inter: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, monospace;
 }
 
 html,

@@ -12,6 +12,8 @@
     "test": "tsx tests/vmodel-verify.ts"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "@prisma/adapter-libsql": "^6.19.3",
     "@prisma/client": "^6.5.0",
     "lucide-react": "^0.483.0",
     "next": "^15.2.4",

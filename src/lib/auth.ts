@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
-import { prisma } from "./prisma";
+import { isEphemeralVercelSqlite, prisma } from "./prisma";
 
 export const SESSION_COOKIE_NAME = "tgp_session";
 
@@ -44,17 +44,33 @@ export function verifyPassword(password: string, stored: string): boolean {
   return crypto.timingSafeEqual(derived, storedBuf);
 }
 
+interface TokenProfile {
+  name?: string;
+  phone?: string;
+  address?: string;
+}
+
 interface TokenPayload {
   userId: string;
   email: string;
+  name?: string;
+  phone?: string;
+  address?: string;
   exp: number;
 }
 
-export function signSessionToken(userId: string, email: string): string {
+export function signSessionToken(
+  userId: string,
+  email: string,
+  profile?: TokenProfile
+): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
   const payload: TokenPayload = {
     userId,
     email: email.toLowerCase(),
+    ...(profile?.name ? { name: profile.name } : {}),
+    ...(profile?.phone ? { phone: profile.phone } : {}),
+    ...(profile?.address ? { address: profile.address } : {}),
     exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30, // 30 days
   };
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -89,26 +105,80 @@ export function verifySessionToken(token: string): TokenPayload | null {
   }
 }
 
+export function signPayloadCookie(data: unknown): string {
+  const body = Buffer.from(JSON.stringify(data)).toString("base64url");
+  const sig = crypto.createHmac("sha256", getJwtSecret()).update(body).digest("base64url");
+  return `${body}.${sig}`;
+}
+
+export function verifyPayloadCookie<T>(raw?: string | null): T | null {
+  try {
+    if (!raw) return null;
+    const [body, sig] = raw.split(".");
+    if (!body || !sig) return null;
+    const expected = crypto.createHmac("sha256", getJwtSecret()).update(body).digest("base64url");
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expected);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+    return JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
 export async function getSessionUser() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) return null;
-  const payload = verifySessionToken(token);
-  if (!payload) return null;
-  const user = await prisma.user.findUnique({
-    where: { id: payload.userId },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      phone: true,
-      address: true,
-      createdAt: true,
-    },
-  });
-  if (!user) return null;
-  return {
-    ...user,
-    isAdmin: isAdminEmail(user.email),
-  };
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (!token) return null;
+    const payload = verifySessionToken(token);
+    if (!payload) return null;
+
+    let user = await prisma.user.findFirst({
+      where: { OR: [{ id: payload.userId }, { email: payload.email.toLowerCase() }] },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        phone: true,
+        address: true,
+        createdAt: true,
+      },
+    });
+
+    // Hydrate newly registered user into ephemeral Vercel /tmp/dev.db if Lambda cold-started
+    if (!user && isEphemeralVercelSqlite()) {
+      user = await prisma.user.upsert({
+        where: { email: payload.email.toLowerCase() },
+        update: {},
+        create: {
+          id: payload.userId,
+          email: payload.email.toLowerCase(),
+          name: payload.name || payload.email.split("@")[0],
+          phone: payload.phone || "",
+          address: payload.address || "",
+          passwordHash: hashPassword(crypto.randomBytes(16).toString("hex")),
+        },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          phone: true,
+          address: true,
+          createdAt: true,
+        },
+      });
+    }
+
+    if (!user) return null;
+    return {
+      ...user,
+      isAdmin: isAdminEmail(user.email),
+    };
+  } catch (err) {
+    console.error("getSessionUser error:", err);
+    return null;
+  }
 }
