@@ -135,3 +135,15 @@ model Order {
   @@index([customerEmail])
   @@index([orderNumber])
 }
+
+model MediaAsset {
+  id         String   @id @default(cuid())
+  folder     String
+  filename   String   @unique
+  mimeType   String
+  dataBase64 String
+  createdAt  DateTime @default(now())
+
+  @@index([folder])
+  @@index([filename])
+}

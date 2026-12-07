@@ -88,6 +88,82 @@ const EMPTY_PERFUME: PerfumeFormState = {
   featured: true,
 };
 
+async function compressImageIfNeeded(file: File): Promise<File> {
+  const isCompressible =
+    file.type.startsWith("image/") &&
+    file.type !== "image/svg+xml" &&
+    file.size > 650_000;
+  if (!isCompressible || typeof document === "undefined") return file;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(file);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      const outMime = file.type === "image/png" ? "image/png" : "image/jpeg";
+      canvas.toBlob(
+        (blob) => {
+          if (!blob || blob.size >= file.size) {
+            resolve(file);
+            return;
+          }
+          const ext = outMime === "image/png" ? ".png" : ".jpg";
+          const base = file.name.replace(/\.[^.]+$/, "");
+          resolve(new File([blob], `${base}${ext}`, { type: outMime }));
+        },
+        outMime,
+        0.86
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
+
+async function uploadAdminFile(
+  rawFile: File
+): Promise<{ ok: boolean; url?: string; fileName?: string; error?: string }> {
+  try {
+    const file = await compressImageIfNeeded(rawFile);
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
+    let data: { url?: string; fileName?: string; error?: string } = {};
+    try {
+      data = await res.json();
+    } catch {
+      data = {};
+    }
+    if (!res.ok || !data.url) {
+      return {
+        ok: false,
+        error:
+          data.error ||
+          (res.status === 413 ? "File too large (max ~4MB)." : `Upload failed (${res.status}).`),
+      };
+    }
+    return { ok: true, url: data.url, fileName: data.fileName || file.name };
+  } catch {
+    return { ok: false, error: "Network error during upload." };
+  }
+}
+
 export function AdminClient({ adminEmail }: { adminEmail: string }) {
   const { showToast } = useApp();
   const [tab, setTab] = useState<"pages" | "catalog" | "orders">("pages");
@@ -540,22 +616,20 @@ export function AdminClient({ adminEmail }: { adminEmail: string }) {
                           onChange={async (e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            const fd = new FormData();
-                            fd.append("file", file);
-                            const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-                            const data = await res.json();
-                            if (res.ok && data.url) {
+                            const result = await uploadAdminFile(file);
+                            if (result.ok && result.url) {
                               setPageDraft((prev) =>
-                                prev ? { ...prev, heroImageUrl: data.url } : prev
+                                prev ? { ...prev, heroImageUrl: result.url! } : prev
                               );
                               setAvailableImages((prev) => [
-                                { name: data.fileName, url: data.url },
+                                { name: result.fileName!, url: result.url! },
                                 ...prev,
                               ]);
-                              showToast(`Uploaded Hero Image: ${data.fileName}`);
+                              showToast(`Uploaded Hero Image: ${result.fileName}`);
                             } else {
-                              showToast(data.error || "Upload failed");
+                              showToast(result.error || "Upload failed");
                             }
+                            e.target.value = "";
                           }}
                         />
                       </label>
@@ -607,22 +681,20 @@ export function AdminClient({ adminEmail }: { adminEmail: string }) {
                           onChange={async (e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            const fd = new FormData();
-                            fd.append("file", file);
-                            const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-                            const data = await res.json();
-                            if (res.ok && data.url) {
+                            const result = await uploadAdminFile(file);
+                            if (result.ok && result.url) {
                               setPageDraft((prev) =>
-                                prev ? { ...prev, secondaryImageUrl: data.url } : prev
+                                prev ? { ...prev, secondaryImageUrl: result.url! } : prev
                               );
                               setAvailableImages((prev) => [
-                                { name: data.fileName, url: data.url },
+                                { name: result.fileName!, url: result.url! },
                                 ...prev,
                               ]);
-                              showToast(`Uploaded Secondary Image: ${data.fileName}`);
+                              showToast(`Uploaded Secondary Image: ${result.fileName}`);
                             } else {
-                              showToast(data.error || "Upload failed");
+                              showToast(result.error || "Upload failed");
                             }
+                            e.target.value = "";
                           }}
                         />
                       </label>
@@ -936,20 +1008,18 @@ export function AdminClient({ adminEmail }: { adminEmail: string }) {
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
-                          const fd = new FormData();
-                          fd.append("file", file);
-                          const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-                          const data = await res.json();
-                          if (res.ok && data.url) {
-                            setPerfumeForm((prev) => ({ ...prev, modelUrl: data.url }));
+                          const result = await uploadAdminFile(file);
+                          if (result.ok && result.url) {
+                            setPerfumeForm((prev) => ({ ...prev, modelUrl: result.url! }));
                             setAvailableModels((prev) => [
-                              { name: data.fileName, url: data.url },
-                              ...prev.filter((x) => x.url !== data.url),
+                              { name: result.fileName!, url: result.url! },
+                              ...prev.filter((x) => x.url !== result.url),
                             ]);
-                            showToast(`Uploaded 3D model: ${data.fileName}`);
+                            showToast(`Uploaded 3D model: ${result.fileName}`);
                           } else {
-                            showToast(data.error || "Upload failed");
+                            showToast(result.error || "Upload failed");
                           }
+                          e.target.value = "";
                         }}
                       />
                     </label>
@@ -998,13 +1068,13 @@ export function AdminClient({ adminEmail }: { adminEmail: string }) {
                           if (files.length === 0) return;
                           setUploadingImgs(true);
                           const uploadedUrls: string[] = [];
+                          let lastErr = "";
                           for (const file of files) {
-                            const fd = new FormData();
-                            fd.append("file", file);
-                            const res = await fetch("/api/admin/upload", { method: "POST", body: fd });
-                            const data = await res.json();
-                            if (res.ok && data.url) {
-                              uploadedUrls.push(data.url);
+                            const result = await uploadAdminFile(file);
+                            if (result.ok && result.url) {
+                              uploadedUrls.push(result.url);
+                            } else if (result.error) {
+                              lastErr = result.error;
                             }
                           }
                           setUploadingImgs(false);
@@ -1022,7 +1092,7 @@ export function AdminClient({ adminEmail }: { adminEmail: string }) {
                             });
                             showToast(`Uploaded ${uploadedUrls.length} photo(s) to gallery!`);
                           } else {
-                            showToast("Photo upload failed.");
+                            showToast(lastErr || "Photo upload failed.");
                           }
                           e.target.value = "";
                         }}

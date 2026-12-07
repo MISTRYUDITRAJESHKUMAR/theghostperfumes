@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
+import { prisma } from "@/lib/prisma";
 
 const ALLOWED_FOLDERS = new Set(["uploads", "models", "images"]);
 
@@ -30,17 +31,45 @@ export async function GET(
     return NextResponse.json({ error: "Unsupported media type" }, { status: 400 });
   }
 
-  const filePath = path.join(process.cwd(), "public", folder, safeName);
-  try {
-    const data = await fs.readFile(filePath);
-    return new NextResponse(data, {
-      status: 200,
-      headers: {
-        "Content-Type": contentType,
-        "Cache-Control": "public, max-age=3600",
-      },
-    });
-  } catch {
-    return NextResponse.json({ error: "File not found" }, { status: 404 });
+  // 1. Check bundled public/ and Vercel writable /tmp/
+  const candidates = [
+    path.join(process.cwd(), "public", folder, safeName),
+    ...(process.env.VERCEL ? [path.join("/tmp", folder, safeName)] : []),
+  ];
+
+  for (const filePath of candidates) {
+    try {
+      const data = await fs.readFile(filePath);
+      return new NextResponse(data, {
+        status: 200,
+        headers: {
+          "Content-Type": contentType,
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
+    } catch {
+      // try next source
+    }
   }
+
+  // 2. Fallback to MediaAsset stored in Prisma (Turso / DB)
+  try {
+    const asset = await prisma.mediaAsset.findUnique({
+      where: { filename: safeName },
+    });
+    if (asset && asset.dataBase64) {
+      const buf = Buffer.from(asset.dataBase64, "base64");
+      return new NextResponse(buf, {
+        status: 200,
+        headers: {
+          "Content-Type": asset.mimeType || contentType,
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
+    }
+  } catch {
+    // ignore DB fallback error
+  }
+
+  return NextResponse.json({ error: "File not found" }, { status: 404 });
 }

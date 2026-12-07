@@ -2,8 +2,27 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
 import { getSessionUser } from "@/lib/auth";
+import { isEphemeralVercelSqlite, prisma } from "@/lib/prisma";
 
 const ALLOWED_EXT = new Set([".glb", ".gltf", ".png", ".jpg", ".jpeg", ".webp", ".svg"]);
+
+const MIME_MAP: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".glb": "model/gltf-binary",
+  ".gltf": "model/gltf+json",
+};
+
+async function safeReadDir(dir: string): Promise<string[]> {
+  try {
+    return await fs.readdir(dir);
+  } catch {
+    return [];
+  }
+}
 
 export async function GET() {
   const session = await getSessionUser();
@@ -12,42 +31,67 @@ export async function GET() {
   }
 
   try {
-    const modelsDir = path.join(process.cwd(), "public", "models");
-    const imagesDir = path.join(process.cwd(), "public", "images");
-    const uploadsDir = path.join(process.cwd(), "public", "uploads");
-    await Promise.all([
-      fs.mkdir(modelsDir, { recursive: true }),
-      fs.mkdir(imagesDir, { recursive: true }),
-      fs.mkdir(uploadsDir, { recursive: true }),
+    const [
+      pubModels,
+      tmpModels,
+      pubImages,
+      pubUploads,
+      tmpUploads,
+      dbAssets,
+    ] = await Promise.all([
+      safeReadDir(path.join(process.cwd(), "public", "models")),
+      process.env.VERCEL ? safeReadDir("/tmp/models") : Promise.resolve([]),
+      safeReadDir(path.join(process.cwd(), "public", "images")),
+      safeReadDir(path.join(process.cwd(), "public", "uploads")),
+      process.env.VERCEL ? safeReadDir("/tmp/uploads") : Promise.resolve([]),
+      prisma.mediaAsset.findMany({
+        select: { folder: true, filename: true },
+        orderBy: { createdAt: "desc" },
+      }),
     ]);
 
-    const [modelEntries, imageEntries, uploadEntries] = await Promise.all([
-      fs.readdir(modelsDir),
-      fs.readdir(imagesDir),
-      fs.readdir(uploadsDir),
-    ]);
-
-    const models = modelEntries
-      .filter((f) => {
-        const ext = path.extname(f).toLowerCase();
-        return ext === ".glb" || ext === ".gltf";
-      })
-      .map((f) => ({ name: f, url: `/api/media/models/${encodeURIComponent(f)}` }));
-
-    const isImg = (f: string) =>
+    const isModelFile = (f: string) => {
+      const ext = path.extname(f).toLowerCase();
+      return ext === ".glb" || ext === ".gltf";
+    };
+    const isImgFile = (f: string) =>
       [".png", ".jpg", ".jpeg", ".webp", ".svg"].includes(path.extname(f).toLowerCase());
 
+    const modelNames = Array.from(
+      new Set([
+        ...dbAssets.filter((a) => a.folder === "models").map((a) => a.filename),
+        ...tmpModels.filter(isModelFile),
+        ...pubModels.filter(isModelFile),
+      ])
+    );
+
+    const uploadImgNames = Array.from(
+      new Set([
+        ...dbAssets.filter((a) => a.folder === "uploads").map((a) => a.filename),
+        ...tmpUploads.filter(isImgFile),
+        ...pubUploads.filter(isImgFile),
+      ])
+    );
+
+    const models = modelNames.map((f) => ({
+      name: f,
+      url: `/api/media/models/${encodeURIComponent(f)}`,
+    }));
+
     const images = [
-      ...uploadEntries
-        .filter(isImg)
-        .map((f) => ({ name: f, url: `/api/media/uploads/${encodeURIComponent(f)}` })),
-      ...imageEntries
-        .filter(isImg)
-        .map((f) => ({ name: f, url: `/images/${f}` })),
+      ...uploadImgNames.map((f) => ({
+        name: f,
+        url: `/api/media/uploads/${encodeURIComponent(f)}`,
+      })),
+      ...pubImages.filter(isImgFile).map((f) => ({
+        name: f,
+        url: `/images/${f}`,
+      })),
     ];
 
     return NextResponse.json({ models, images });
-  } catch {
+  } catch (err) {
+    console.error("Upload GET error:", err);
     return NextResponse.json({ models: [], images: [] });
   }
 }
@@ -66,7 +110,8 @@ export async function POST(req: NextRequest) {
     }
 
     const ext = path.extname(file.name).toLowerCase();
-    if (!ALLOWED_EXT.has(ext)) {
+    const mimeType = MIME_MAP[ext];
+    if (!ALLOWED_EXT.has(ext) || !mimeType) {
       return NextResponse.json(
         { error: "Unsupported file type. Allowed: .glb, .gltf, .png, .jpg, .webp, .svg" },
         { status: 400 }
@@ -82,19 +127,45 @@ export async function POST(req: NextRequest) {
 
     const isModel = ext === ".glb" || ext === ".gltf";
     const subDir = isModel ? "models" : "uploads";
-    const targetDir = path.join(process.cwd(), "public", subDir);
-    await fs.mkdir(targetDir, { recursive: true });
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const dataBase64 = buffer.toString("base64");
 
-    const arrayBuffer = await file.arrayBuffer();
-    await fs.writeFile(path.join(targetDir, finalName), Buffer.from(arrayBuffer));
+    // 1. Write to local disk (public/ locally, or /tmp/ on Vercel — never read-only /var/task/public!)
+    const targetDir = process.env.VERCEL
+      ? path.join("/tmp", subDir)
+      : path.join(process.cwd(), "public", subDir);
+    try {
+      await fs.mkdir(targetDir, { recursive: true });
+      await fs.writeFile(path.join(targetDir, finalName), buffer);
+    } catch (fsErr) {
+      console.warn("Disk write fallback skipped:", fsErr);
+    }
+
+    // 2. Persist in Database (Turso permanently, or /tmp/dev.db on ephemeral Vercel)
+    try {
+      await prisma.mediaAsset.upsert({
+        where: { filename: finalName },
+        update: { folder: subDir, mimeType, dataBase64 },
+        create: { folder: subDir, filename: finalName, mimeType, dataBase64 },
+      });
+    } catch (dbErr) {
+      console.warn("MediaAsset DB save skipped:", dbErr);
+    }
+
+    // 3. On ephemeral Vercel without Turso yet, return inline Data URI for images (<= 1.5MB)
+    //    so previews & published pages render reliably across separate Lambda containers
+    const shouldInlineDataUri =
+      isEphemeralVercelSqlite() && !isModel && buffer.length <= 1_500_000;
 
     return NextResponse.json({
-      url: `/api/media/${subDir}/${finalName}`,
+      url: shouldInlineDataUri
+        ? `data:${mimeType};base64,${dataBase64}`
+        : `/api/media/${subDir}/${finalName}`,
       fileName: finalName,
       kind: isModel ? "model" : "image",
     });
   } catch (err) {
     console.error("Upload error:", err);
-    return NextResponse.json({ error: "Upload failed." }, { status: 500 });
+    return NextResponse.json({ error: "Upload failed. Please try a smaller file." }, { status: 500 });
   }
 }
