@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { prisma } from "./prisma";
+import { getTursoConfig, prisma } from "./prisma";
 
 const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS "User" (
@@ -134,33 +134,32 @@ const SCHEMA_STATEMENTS = [
 
 let bootstrapPromise: Promise<void> | null = null;
 
-function isTursoConfigured(): boolean {
-  const tursoUrl = process.env.TURSO_DATABASE_URL;
-  const dbUrl = process.env.DATABASE_URL || "";
-  return Boolean(tursoUrl || dbUrl.startsWith("libsql://") || dbUrl.startsWith("https://"));
-}
-
 export async function ensureDbReady(): Promise<void> {
-  if (!isTursoConfigured()) return;
+  const turso = getTursoConfig();
+  if (!turso) return;
   if (bootstrapPromise) return bootstrapPromise;
 
   bootstrapPromise = (async () => {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { createClient } = require("@libsql/client/web");
-      const client = createClient({
-        url: process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL,
-        authToken: process.env.TURSO_AUTH_TOKEN,
-      });
+      const client = createClient(turso);
 
       for (const stmt of SCHEMA_STATEMENTS) {
         await client.execute(stmt);
       }
 
-      const pageCount = await prisma.pageContent.count();
-      if (pageCount === 0) {
-        const seedPath = path.join(process.cwd(), "prisma", "cloud-seed.json");
-        if (fs.existsSync(seedPath)) {
+      const [pageCount, perfumeCount] = await Promise.all([
+        prisma.pageContent.count(),
+        prisma.perfume.count(),
+      ]);
+      if (pageCount === 0 || perfumeCount === 0) {
+        const candidates = [
+          path.join(process.cwd(), "prisma", "cloud-seed.json"),
+          path.join(process.cwd(), "cloud-seed.json"),
+        ];
+        const seedPath = candidates.find((p) => fs.existsSync(p));
+        if (seedPath) {
           const seed = JSON.parse(fs.readFileSync(seedPath, "utf8")) as {
             users?: Array<{
               id: string;

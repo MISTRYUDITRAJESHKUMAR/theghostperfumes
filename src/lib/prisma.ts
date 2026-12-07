@@ -6,30 +6,42 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
+function cleanEnvValue(value?: string): string {
+  const trimmed = (value || "").trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function getTursoConfig(): { url: string; authToken?: string } | null {
+  const tursoUrl = cleanEnvValue(process.env.TURSO_DATABASE_URL);
+  const dbUrl = cleanEnvValue(process.env.DATABASE_URL);
+  const rawUrl = tursoUrl || (dbUrl.startsWith("libsql://") || dbUrl.startsWith("https://") ? dbUrl : "");
+  if (!rawUrl) return null;
+  const authToken = cleanEnvValue(process.env.TURSO_AUTH_TOKEN) || undefined;
+  return { url: rawUrl, authToken };
+}
+
 export function isEphemeralVercelSqlite(): boolean {
-  const tursoUrl = process.env.TURSO_DATABASE_URL;
-  const dbUrl = process.env.DATABASE_URL || "";
-  if (tursoUrl || dbUrl.startsWith("libsql://") || dbUrl.startsWith("https://")) {
+  if (getTursoConfig()) {
     return false;
   }
   return Boolean(process.env.VERCEL);
 }
 
 function createPrismaClient(): PrismaClient {
-  const tursoUrl = process.env.TURSO_DATABASE_URL;
-  const dbUrl = process.env.DATABASE_URL || "";
+  const turso = getTursoConfig();
+  const dbUrl = cleanEnvValue(process.env.DATABASE_URL);
 
   // 1. Turso / LibSQL Cloud Edge SQLite (permanent cross-device DB for Vercel)
-  if (tursoUrl || dbUrl.startsWith("libsql://") || dbUrl.startsWith("https://")) {
+  if (turso) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { PrismaLibSQL } = require("@prisma/adapter-libsql");
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { createClient } = require("@libsql/client/web");
-    const client = createClient({
-      url: tursoUrl || dbUrl,
-      authToken: process.env.TURSO_AUTH_TOKEN,
-    });
-    const adapter = new PrismaLibSQL(client);
+    const { PrismaLibSQL } = require("@prisma/adapter-libsql/web");
+    const adapter = new PrismaLibSQL(turso);
     return new PrismaClient({
       adapter,
       log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
