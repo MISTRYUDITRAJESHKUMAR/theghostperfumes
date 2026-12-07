@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureDbReady } from "@/lib/bootstrap-db";
 import { prisma } from "@/lib/prisma";
 import {
   isAdminEmail,
@@ -9,6 +10,7 @@ import {
 
 export async function POST(req: NextRequest) {
   try {
+    await ensureDbReady();
     const body = await req.json();
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");

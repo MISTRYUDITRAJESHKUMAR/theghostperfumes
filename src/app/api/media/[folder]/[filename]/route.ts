@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs/promises";
 import path from "path";
+import { ensureDbReady } from "@/lib/bootstrap-db";
 import { prisma } from "@/lib/prisma";
 
 const ALLOWED_FOLDERS = new Set(["uploads", "models", "images"]);
@@ -54,6 +55,7 @@ export async function GET(
 
   // 2. Fallback to MediaAsset stored in Prisma (Turso / DB)
   try {
+    await ensureDbReady();
     const asset = await prisma.mediaAsset.findUnique({
       where: { filename: safeName },
     });

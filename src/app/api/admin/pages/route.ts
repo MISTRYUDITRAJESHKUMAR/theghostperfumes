@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializePage } from "@/lib/serializers";
@@ -57,5 +58,6 @@ export async function PUT(req: NextRequest) {
     },
   });
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ page: serializePage(updated) });
 }

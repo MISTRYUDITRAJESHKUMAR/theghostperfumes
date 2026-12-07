@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { serializePerfume } from "@/lib/serializers";
@@ -89,6 +90,7 @@ export async function POST(req: NextRequest) {
     },
   });
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ perfume: serializePerfume(created) }, { status: 201 });
 }
 
@@ -144,6 +146,7 @@ export async function PUT(req: NextRequest) {
     },
   });
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ perfume: serializePerfume(updated) });
 }
 
@@ -157,5 +160,6 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Perfume ID is required." }, { status: 400 });
   }
   await prisma.perfume.delete({ where: { id } });
+  revalidatePath("/", "layout");
   return NextResponse.json({ deleted: true, id });
 }

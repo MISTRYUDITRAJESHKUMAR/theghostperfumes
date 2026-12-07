@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureDbReady } from "@/lib/bootstrap-db";
 import { prisma } from "@/lib/prisma";
 import { serializePerfume } from "@/lib/serializers";
 
@@ -6,6 +7,7 @@ export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ slug: string }> }
 ) {
+  await ensureDbReady();
   const { slug } = await context.params;
   const perfume = await prisma.perfume.findFirst({
     where: { OR: [{ slug }, { id: slug }] },

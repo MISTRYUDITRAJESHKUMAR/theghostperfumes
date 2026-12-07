@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureDbReady } from "@/lib/bootstrap-db";
 import { prisma } from "@/lib/prisma";
 import { serializePerfume } from "@/lib/serializers";
 
 export async function GET(req: NextRequest) {
+  await ensureDbReady();
   const sp = req.nextUrl.searchParams;
   const q = (sp.get("q") || "").trim().toLowerCase();
   const family = (sp.get("family") || "").trim();

@@ -1,12 +1,15 @@
 import React from "react";
 import Link from "next/link";
+import { ensureDbReady } from "@/lib/bootstrap-db";
 import { prisma } from "@/lib/prisma";
 import { serializePage, serializePerfume } from "@/lib/serializers";
 import { PerfumeCard } from "@/components/PerfumeCard";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function MaisonPage() {
+  await ensureDbReady();
   const [pageRow, allPerfumesRows] = await Promise.all([
     prisma.pageContent.findUnique({ where: { pageKey: "maison" } }),
     prisma.perfume.findMany({ orderBy: { createdAt: "desc" } }),

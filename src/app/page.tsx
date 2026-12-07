@@ -1,14 +1,17 @@
 import React from "react";
 import Link from "next/link";
 import { ArrowRight, Sparkles, ShieldCheck, FlaskConical } from "lucide-react";
+import { ensureDbReady } from "@/lib/bootstrap-db";
 import { prisma } from "@/lib/prisma";
 import { serializePage, serializePerfume } from "@/lib/serializers";
 import { Perfume3DStage } from "@/components/Perfume3DStage";
 import { PerfumeCard } from "@/components/PerfumeCard";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function HomePage() {
+  await ensureDbReady();
   const pageRow = await prisma.pageContent.findUnique({ where: { pageKey: "home" } });
   const page = pageRow ? serializePage(pageRow) : null;
 

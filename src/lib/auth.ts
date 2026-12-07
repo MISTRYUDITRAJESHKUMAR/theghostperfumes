@@ -1,8 +1,10 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { isEphemeralVercelSqlite, prisma } from "./prisma";
+import { ensureDbReady } from "./bootstrap-db";
 
 export const SESSION_COOKIE_NAME = "tgp_session";
+export const CART_COOKIE_NAME = "tgp_cart";
 
 function getJwtSecret(): string {
   return process.env.JWT_SECRET || "the-ghost-perfumes-dev-secret-2026";
@@ -130,6 +132,7 @@ export function verifyPayloadCookie<T>(raw?: string | null): T | null {
 
 export async function getSessionUser() {
   try {
+    await ensureDbReady();
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
     if (!token) return null;

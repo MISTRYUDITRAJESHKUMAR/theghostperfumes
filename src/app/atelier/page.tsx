@@ -1,12 +1,15 @@
 import React from "react";
 import Link from "next/link";
 import { MessageCircle, ShieldAlert, Clock, ArrowRight } from "lucide-react";
+import { ensureDbReady } from "@/lib/bootstrap-db";
 import { prisma } from "@/lib/prisma";
 import { serializePage } from "@/lib/serializers";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function AtelierPage() {
+  await ensureDbReady();
   const pageRow = await prisma.pageContent.findUnique({ where: { pageKey: "atelier" } });
   const page = pageRow ? serializePage(pageRow) : null;
 

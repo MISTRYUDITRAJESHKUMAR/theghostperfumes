@@ -164,7 +164,13 @@ async function uploadAdminFile(
   }
 }
 
-export function AdminClient({ adminEmail }: { adminEmail: string }) {
+export function AdminClient({
+  adminEmail,
+  isEphemeralVercel = false,
+}: {
+  adminEmail: string;
+  isEphemeralVercel?: boolean;
+}) {
   const { showToast } = useApp();
   const [tab, setTab] = useState<"pages" | "catalog" | "orders">("pages");
 
@@ -404,6 +410,23 @@ export function AdminClient({ adminEmail }: { adminEmail: string }) {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+      {/* Ephemeral Vercel DB Warning Banner (when Turso is not configured yet) */}
+      {isEphemeralVercel && (
+        <div className="mb-6 border border-[#0F0F0F] bg-[#F2E8D6] p-4 text-xs text-[#0F0F0F]">
+          <div className="font-mono font-bold uppercase tracking-wider">
+            Cloud Sync Required on Vercel (Currently Ephemeral Mode)
+          </div>
+          <p className="mt-1 leading-relaxed">
+            Vercel does not share local <code>/tmp/dev.db</code> writes across devices or page
+            routes. To make Admin uploads, page edits, perfumes, and orders sync permanently across
+            all devices, add free <strong>TURSO_DATABASE_URL</strong> and{" "}
+            <strong>TURSO_AUTH_TOKEN</strong> in{" "}
+            <strong>Vercel → Project Settings → Environment Variables</strong> and redeploy (all 10
+            perfumes &amp; 5 pages auto-migrate on first visit).
+          </p>
+        </div>
+      )}
+
       {/* Header */}
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4 border border-[#BFA15E] bg-[#0F0F0F] p-6 text-[#F2E8D6]">
         <div>

@@ -2,9 +2,11 @@ import React from "react";
 import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import { getSessionUser } from "@/lib/auth";
+import { isEphemeralVercelSqlite } from "@/lib/prisma";
 import { AdminClient } from "@/components/AdminClient";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function AdminPage() {
   const session = await getSessionUser();
@@ -49,5 +51,10 @@ export default async function AdminPage() {
     );
   }
 
-  return <AdminClient adminEmail={session.email} />;
+  return (
+    <AdminClient
+      adminEmail={session.email}
+      isEphemeralVercel={isEphemeralVercelSqlite()}
+    />
+  );
 }

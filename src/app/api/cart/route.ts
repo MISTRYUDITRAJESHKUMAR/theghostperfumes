@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { getSessionUser, signPayloadCookie, verifyPayloadCookie } from "@/lib/auth";
+import { CART_COOKIE_NAME, getSessionUser, signPayloadCookie, verifyPayloadCookie } from "@/lib/auth";
 import { isEphemeralVercelSqlite, prisma } from "@/lib/prisma";
 import { serializePerfume } from "@/lib/serializers";
-
-export const CART_COOKIE_NAME = "tgp_cart";
 
 interface CartCookieSnapshot {
   email: string;

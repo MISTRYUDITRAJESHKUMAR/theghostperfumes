@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ensureDbReady } from "@/lib/bootstrap-db";
 import { prisma } from "@/lib/prisma";
 import { serializePage } from "@/lib/serializers";
 
 export async function GET(req: NextRequest) {
+  await ensureDbReady();
   const key = req.nextUrl.searchParams.get("key");
   if (key) {
     const page = await prisma.pageContent.findUnique({ where: { pageKey: key } });

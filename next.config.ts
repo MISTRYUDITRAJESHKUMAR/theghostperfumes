@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@prisma/adapter-libsql", "@libsql/client", "libsql"],
   outputFileTracingRoot: path.join(__dirname),
   outputFileTracingIncludes: {
-    "/**": ["./prisma/dev.db"],
+    "/**": ["./prisma/dev.db", "./prisma/cloud-seed.json"],
   },
 };
 
